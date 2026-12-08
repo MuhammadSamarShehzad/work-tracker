@@ -43,7 +43,8 @@ work-tracker install
 user's details. Never ask the user to paste keys or tokens into the chat. When it finishes, tell the user to
 fill in that page and then restart their AI tools.
 
-**Update later:** `git pull`, then run the same block again.
+**Update later:** `git pull`, then run the same block again. Then **fully quit and reopen** your AI tools
+(Cmd+Q on Mac, not just closing the window): until then they keep running the old version.
 
 ## Everyday commands
 
