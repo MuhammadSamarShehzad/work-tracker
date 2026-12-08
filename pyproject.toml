@@ -4,12 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "work-tracker"
-version = "1.0.0"
+version = "1.0.1"
 description = "MCP server: Odoo and Jira tickets and timesheets for every AI coding tool."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "mcp==2.3.0",
+    "truststore>=0.10",
     "keyring>=25; sys_platform != 'darwin'",
     # cryptography (needed by mcp) has no ready-made Intel Mac builds after 48.x: without this pin,
     # Intel Macs would have to compile it from source, which fails on most machines.

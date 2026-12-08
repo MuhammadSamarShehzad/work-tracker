@@ -4,6 +4,7 @@ import base64
 import html
 import json
 import re
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -11,7 +12,13 @@ import urllib.request
 from datetime import date
 from typing import Any
 
+import truststore
+
 from work_tracker import keychain
+
+# Check HTTPS certificates with the computer's own trusted certificates (like the browser does), not Python's
+# own list: that list is often incomplete on Windows and misses company VPN / antivirus certificates.
+_SSL = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 class TrackerError(Exception):
@@ -23,7 +30,7 @@ def _request(method: str, url: str, headers: dict[str, str], body: Any = None) -
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json", "Accept": "application/json", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=60, context=_SSL) as resp:
             raw = resp.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as exc:
@@ -32,6 +39,10 @@ def _request(method: str, url: str, headers: dict[str, str], body: Any = None) -
             raise TrackerError(f"Access refused ({exc.code}). The key or token may have expired: use the connect_accounts tool (or run `wt setup`) to enter a new one.") from exc
         raise TrackerError(f"HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise TrackerError(f"Cannot check the security certificate of {urllib.parse.urlsplit(url).netloc}: "
+                               f"{exc.reason.verify_message}. If the site opens in your browser, a company VPN "
+                               "or antivirus may be inspecting HTTPS: ask IT.") from exc
         raise TrackerError(f"Cannot reach {urllib.parse.urlsplit(url).netloc}: {exc.reason}") from exc
 
 
