@@ -1,0 +1,4 @@
+#!/bin/sh
+# Entry point. From a terminal (`wt`): a menu. Started by an IDE: the MCP server.
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+WT_LAUNCHER="$DIR/work-tracker" PYTHONPATH="$DIR" exec "$DIR/.venv/bin/python" -m work_tracker.cli "$@"
