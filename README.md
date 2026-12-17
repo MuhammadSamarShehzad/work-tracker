@@ -43,8 +43,11 @@ work-tracker install
 user's details. Never ask the user to paste keys or tokens into the chat. When it finishes, tell the user to
 fill in that page and then restart their AI tools.
 
-**Update later:** `git pull`, then run the same block again. Then **fully quit and reopen** your AI tools
-(Cmd+Q on Mac, not just closing the window): until then they keep running the old version.
+**Update later:** open this folder, run `git pull`, then `wt update` (from any folder). Then **fully quit and
+reopen** your AI tools (Cmd+Q on Mac, not just closing the window): until then they keep running the old version.
+
+*If you installed before `wt update` existed* (one time only): after `git pull`, run
+`uv tool install --force --python 3.12 .` in this folder. From then on it is just `git pull` and `wt update`.
 
 ## Everyday commands
 
@@ -53,6 +56,7 @@ fill in that page and then restart their AI tools.
 | `wt` | Menu: connection status, enter details, connect AI tools |
 | `wt setup` | Enter or update your Odoo / Jira details (browser page) |
 | `wt status` | Check the connections |
+| `wt update` | After `git pull`: install the new version (any folder) |
 | `wt install` | Connect it again to your AI tools (after installing a new one) |
 | `wt uninstall` then `uv tool uninstall work-tracker` | Remove it |
 
