@@ -24,9 +24,22 @@ server = MCPServer(
         "Tools for the user's Odoo and Jira tickets and timesheets. Before any ticket work, call find_project with "
         "the absolute path of the current workspace folder. If it returns `project`, use it. If it returns "
         "`candidates`, ask the user which one is right, then call remember_project so you never ask again. "
-        "Show ticket links to the user. Before moving tickets or logging time, state exactly what you will do "
+        "Show ticket links to the user: always the full URL from the tool result (never just an id or a short "
+        "form), on every row of any table or list of tickets. "
+        "Before moving tickets or logging time, state exactly what you will do "
         "(tickets, hours, dates) unless the user already gave those details. If Odoo or Jira is not set up or a key "
-        "expired, call connect_accounts; never ask the user to paste keys into the chat."
+        "expired, call connect_accounts; never ask the user to paste keys into the chat. "
+        "LOGGING TIME: when the user gives hours and what they worked on, do not dump everything on one ticket. "
+        "Find the relevant tickets (list_tickets with mine=True and text searches on the work described, "
+        "get_ticket to confirm), then split the hours across the tickets the work really belongs to, in "
+        "proportion to the work described, using sensible hours (quarter-hour steps) that add up exactly to the "
+        "total. Put it all on one ticket only when the work genuinely belongs to just that one. Write a specific "
+        "description per entry. After logging, show a table with one row per ticket: full ticket URL, title, "
+        "hours, current stage and state. For ODOO tickets only, then ask the user, briefly, "
+        "whether to change the state of any of them, and list the options: In Progress, Changes Requested, "
+        "Approved, Cancelled, Done. Only call set_ticket_state after the user answers. For JIRA tickets never ask "
+        "this question and never offer a status change; just show the links. If a log touched both systems, ask "
+        "only about the Odoo tickets."
     ),
 )
 
@@ -171,8 +184,19 @@ def move_ticket(ticket: str, status: str) -> dict:
 
 @server.tool()
 @safe
+def set_ticket_state(ticket: str, state: str) -> dict:
+    """Set an Odoo ticket's state, the circle on the card (In Progress, Changes Requested, Approved, Cancelled, Done).
+    This is separate from the stage / column that move_ticket changes. Not available for Jira."""
+    system, ident = _split(ticket)
+    return _run(lambda: {**trackers.get(system).set_state(ident, state), "id": ticket})
+
+
+@server.tool()
+@safe
 def log_time(ticket: str, hours: float, description: str, day: str | None = None) -> dict:
-    """Log time on a ticket. `day` is YYYY-MM-DD (default today). `description` says what was done."""
+    """Log time on ONE ticket. `day` is YYYY-MM-DD (default today). `description` says what was done.
+    To log a day of work, call this once per relevant ticket, splitting the hours between them (see server
+    instructions), then show the full ticket URLs and offer to change their states."""
     system, ident = _split(ticket)
     if not 0 < hours <= 24:
         return {"error": "hours must be between 0 and 24"}

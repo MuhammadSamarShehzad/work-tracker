@@ -66,7 +66,7 @@ Inside an AI chat you can also say "connect my Odoo account": the AI opens the s
 - **Project per folder:** found automatically from the folder name, and remembered in
   `~/.config/work-tracker/projects.json`.
 - **Tools:** find_project, remember_project, list_projects, project_statuses, list_tickets, get_ticket,
-  move_ticket, log_time, add_comment, my_timesheets, connect_accounts, connection_status.
+  move_ticket, set_ticket_state, log_time, add_comment, my_timesheets, connect_accounts, connection_status.
 - **AI tool configs:** `wt install` adds a `work-tracker` entry to each tool's MCP config and leaves your other
   servers alone (each file is backed up to `.bak` first). A VS Code `mcp.json` with comments in it is left unchanged.
   Add the server there by hand: command `work-tracker` (full path), args `["serve"]`.

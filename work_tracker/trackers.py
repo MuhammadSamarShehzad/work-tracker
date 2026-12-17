@@ -3,6 +3,7 @@
 import base64
 import html
 import json
+import os
 import re
 import ssl
 import time
@@ -19,6 +20,11 @@ from work_tracker import keychain
 # Check HTTPS certificates with the computer's own trusted certificates (like the browser does), not Python's
 # own list: that list is often incomplete on Windows and misses company VPN / antivirus certificates.
 _SSL = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
+# Odoo's "Projects" action id in the portal URL (/odoo/action-268/<project>/tasks/<task>). It is the same for
+# everyone on the company database; set WORK_TRACKER_ODOO_ACTION if it ever changes.
+ODOO_ACTION = os.environ.get("WORK_TRACKER_ODOO_ACTION", "268")
 
 
 class TrackerError(Exception):
@@ -61,6 +67,17 @@ class Odoo:
             raise TrackerError("Odoo is not set up: use the connect_accounts tool (or run `wt setup`).")
         self._uid: int | None = None
         self._employee: int | None = None
+        self._states: dict[str, str] | None = None
+
+    def _state_options(self) -> dict[str, str]:
+        """The task status choices of this Odoo (key -> label), e.g. '03_approved' -> 'Approved'."""
+        if self._states is None:
+            field = self._call("project.task", "fields_get", [["state"]], {"attributes": ["selection"]})
+            self._states = dict(field.get("state", {}).get("selection", []))
+        return self._states
+
+    def _state_label(self, key: str | None) -> str | None:
+        return self._state_options().get(key, key) if key else None
 
     def _rpc(self, service: str, method: str, *args: Any) -> Any:
         out = _request("POST", f"{self.url}/jsonrpc", {}, {"jsonrpc": "2.0", "method": "call",
@@ -81,8 +98,14 @@ class Odoo:
     def _call(self, model: str, method: str, args: list, kw: dict | None = None) -> Any:
         return self._rpc("object", "execute_kw", self.db, self.uid, self.key, model, method, args, kw or {})
 
-    def link(self, ticket_id: str | int) -> str:
-        return f"{self.url}/odoo/project.task/{ticket_id}"
+    def link(self, ticket_id: str | int, project_id: int | None = None) -> str:
+        """Full browser link to the ticket, inside its project, as the user's portal shows it."""
+        if project_id is None:
+            task = self._call("project.task", "read", [[int(ticket_id)]], {"fields": ["project_id"]})
+            project_id = task[0]["project_id"][0] if task and task[0]["project_id"] else None
+        if project_id is None:
+            return f"{self.url}/odoo/project.task/{ticket_id}"
+        return f"{self.url}/odoo/action-{ODOO_ACTION}/{project_id}/tasks/{ticket_id}"
 
     def projects(self, query: str = "") -> list[dict]:
         domain = [["name", "ilike", query]] if query else []
@@ -103,20 +126,21 @@ class Odoo:
         if text:
             domain.append(["name", "ilike", text])
         rows = self._call("project.task", "search_read", [domain], {
-            "fields": ["id", "name", "stage_id", "tag_ids", "effective_hours"], "order": "sequence,id", "limit": limit})
+            "fields": ["id", "name", "stage_id", "state", "tag_ids", "effective_hours"], "order": "sequence,id", "limit": limit})
         return [{"id": str(r["id"]), "title": r["name"], "status": r["stage_id"][1] if r["stage_id"] else None,
-                 "hours_logged": r["effective_hours"], "url": self.link(r["id"])} for r in rows]
+                 "state": self._state_label(r.get("state")), "hours_logged": r["effective_hours"], "url": self.link(r["id"], int(project_id))} for r in rows]
 
     def ticket(self, ticket_id: str) -> dict:
         rows = self._call("project.task", "read", [[int(ticket_id)]], {
-            "fields": ["name", "stage_id", "description", "project_id", "user_ids", "effective_hours", "tag_ids"]})
+            "fields": ["name", "stage_id", "state", "description", "project_id", "user_ids", "effective_hours", "tag_ids"]})
         if not rows:
             raise TrackerError(f"Odoo task {ticket_id} not found.")
         r = rows[0]
         tags = self._call("project.tags", "read", [r["tag_ids"]], {"fields": ["name"]}) if r["tag_ids"] else []
         return {"id": ticket_id, "title": r["name"], "status": r["stage_id"] and r["stage_id"][1],
-                "project": r["project_id"] and r["project_id"][1], "tags": [t["name"].strip() for t in tags],
-                "hours_logged": r["effective_hours"], "description": _plain(r["description"]), "url": self.link(ticket_id)}
+                "state": self._state_label(r.get("state")), "project": r["project_id"] and r["project_id"][1], "tags": [t["name"].strip() for t in tags],
+                "hours_logged": r["effective_hours"], "description": _plain(r["description"]),
+                "url": self.link(ticket_id, r["project_id"] and r["project_id"][0])}
 
     def move(self, ticket_id: str, status: str) -> dict:
         task = self._call("project.task", "read", [[int(ticket_id)]], {"fields": ["project_id"]})[0]
@@ -127,7 +151,17 @@ class Odoo:
         if len(match) != 1:
             raise TrackerError(f"Unknown or ambiguous status '{status}'. Options: {[s['name'] for s in stages]}")
         self._call("project.task", "write", [[int(ticket_id)], {"stage_id": match[0]["id"]}])
-        return {"id": ticket_id, "status": match[0]["name"], "url": self.link(ticket_id)}
+        return {"id": ticket_id, "status": match[0]["name"], "url": self.link(ticket_id, task["project_id"][0])}
+
+    def set_state(self, ticket_id: str, state: str) -> dict:
+        options = self._state_options()
+        want = state.strip().lower()
+        match = [k for k, v in options.items() if want in (k.lower(), v.lower())] or \
+                [k for k, v in options.items() if want in v.lower()]
+        if len(match) != 1:
+            raise TrackerError(f"Unknown or ambiguous state '{state}'. Options: {list(options.values())}")
+        self._call("project.task", "write", [[int(ticket_id)], {"state": match[0]}])
+        return {"id": ticket_id, "state": options[match[0]], "url": self.link(ticket_id)}
 
     @property
     def employee(self) -> int:
@@ -143,7 +177,8 @@ class Odoo:
         line = self._call("account.analytic.line", "create", [{
             "date": day.isoformat(), "employee_id": self.employee, "project_id": task["project_id"][0],
             "task_id": int(ticket_id), "name": note, "unit_amount": hours}])
-        return {"id": ticket_id, "timesheet_line": line, "hours": hours, "date": day.isoformat(), "url": self.link(ticket_id)}
+        return {"id": ticket_id, "timesheet_line": line, "hours": hours, "date": day.isoformat(),
+                "url": self.link(ticket_id, task["project_id"][0])}
 
     def comment(self, ticket_id: str, text: str) -> dict:
         self._call("project.task", "message_post", [[int(ticket_id)]],
@@ -239,6 +274,9 @@ class Jira:
             raise TrackerError(f"Cannot move to '{status}' from here. Options: {[t['to']['name'] for t in transitions]}")
         self._api("POST", f"/issue/{key}/transitions", {"transition": {"id": match[0]["id"]}})
         return {"id": ticket_id, "status": match[0]["to"]["name"], "url": self.link(ticket_id)}
+
+    def set_state(self, ticket_id: str, state: str) -> dict:
+        raise TrackerError("Jira has no separate ticket state: use move_ticket to change its status.")
 
     def log_time(self, ticket_id: str, hours: float, day: date, note: str) -> dict:
         started = f"{day.isoformat()}T09:00:00.000{time.strftime('%z')}"
